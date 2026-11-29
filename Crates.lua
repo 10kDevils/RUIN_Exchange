@@ -635,6 +635,24 @@ local function openBags()
 end
 Crates.OpenBags = openBags
 
+-- bag addons can open their windows without the game's bag keys: while a
+-- crate is in your bags, a light look twice a second keeps the button with
+-- them (the look runs only then: it starts when a crate turns up and stops
+-- when the last one is gone)
+function Crates.WatchBags(want)
+    if want and not ui.bagTicker and C_Timer and C_Timer.NewTicker then
+        ui.bagTicker = C_Timer.NewTicker(0.5, function()
+            if not (ui.bagButton and Crates.hasCrates) or (InCombatLockdown and InCombatLockdown()) then return end
+            if R.InTransition and R.InTransition() then return end
+            local f = openBags()
+            if f ~= ui.lastBags then Crates.PlaceBagButton() end
+        end)
+    elseif not want and ui.bagTicker then
+        ui.bagTicker:Cancel()
+        ui.bagTicker = nil
+    end
+end
+
 -- beside your bags while they're open and a crate can be filled (the
 -- button can't move or hide in combat, so that waits for combat to end)
 function Crates.PlaceBagButton(n)
@@ -648,6 +666,7 @@ function Crates.PlaceBagButton(n)
         bags:HookScript("OnShow", function() C_Timer.After(0, Crates.RefreshFill) end)
     end
     Crates.hasCrates = #all > 0
+    Crates.WatchBags(Crates.hasCrates)
     ui.lastBags = bags
     if bags and #all > 0 then
         b:ClearAllPoints()
@@ -951,15 +970,6 @@ function Crates.Init(module, savedDb)
     local key = makeSecure(UIParent, "RUIN_ExchangeCrateFill")
     if key then key:Hide(); Crates.keyButton = key end
     Crates.HookBags()
-    -- bag addons can open their windows without the game's bag keys: while a
-    -- crate is in your bags, a light look twice a second keeps the button with them
-    if C_Timer and C_Timer.NewTicker then
-        C_Timer.NewTicker(0.5, function()
-            if not (ui.bagButton and Crates.hasCrates) or (InCombatLockdown and InCombatLockdown()) then return end
-            local f = openBags()
-            if f ~= ui.lastBags then Crates.PlaceBagButton() end
-        end)
-    end
     ev:SetScript("OnEvent", onEvent)
     Crates.ui = ui
     M.Crates = Crates
