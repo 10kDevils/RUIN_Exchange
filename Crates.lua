@@ -418,6 +418,19 @@ local function slotItem(bag, slot)
     end
 end
 
+-- An item's name, for a bag slot: asked for every slot on every bag change,
+-- so names the game has given are kept by item ID (an item's name doesn't
+-- change; one the game doesn't have yet is asked again next time).
+Crates.names = {}
+local function itemName(id, link)
+    if not id then return link and link:match("%[(.-)%]") end
+    local name = Crates.names[id]
+    if name then return name end
+    name = GetItemInfo and GetItemInfo(id)
+    if name then Crates.names[id] = name; return name end
+    return link and link:match("%[(.-)%]")
+end
+
 local scanTip
 -- what a crate in your bags asks for, read from its tooltip when Exchange hasn't met it
 local function learnFromBag(bag, slot)
@@ -449,7 +462,7 @@ local function countBags()
             local id, link, count = slotItem(bag, slot)
             if id then
                 held.byId[id] = (held.byId[id] or 0) + (count or 1)
-                local name = GetItemInfo and GetItemInfo(id) or (link and link:match("%[(.-)%]"))
+                local name = itemName(id, link)
                 if name then held.byName[name] = (held.byName[name] or 0) + (count or 1) end
             end
         end
@@ -508,7 +521,7 @@ function Crates.Fillable()
     for bag = 0, 5 do   -- 5: the reagent bag
         for slot = 1, numSlots(bag) or 0 do
             local id, link, count = slotItem(bag, slot)
-            local name = id and GetItemInfo and GetItemInfo(id) or (link and link:match("%[(.-)%]"))
+            local name = itemName(id, link)
             local short = type(name) == "string" and name:match("^Waylaid Crate:%s*(.-)%s*$")
             if short then
                 if not Crates.All()[short] then learnFromBag(bag, slot) end
@@ -600,14 +613,39 @@ end
 
 -- right after you open your bags, or once a minute while a crate waits and no
 -- window has been found (a look through every global is too dear to do often)
+-- one slice of the once-a-minute look: up to SCAN_SLICE globals from key k on;
+-- returns where to go on from, and true once the walk is through
+Crates.SCAN_SLICE = 4000
+local function lookSlice(k, limit)
+    for _ = 1, limit do
+        local v
+        k, v = next(_G, k)
+        if k == nil then return nil, true end
+        if not found[k] and type(k) == "string" and k:find("[Bb]ag") and isBagWindow(k, v) then found[k] = true end
+    end
+    return k, false
+end
+
 local function lookForAddonBags(force)
     local now = GetTime()
-    local due = force or (Crates.bagsOpened and now - lastLook >= 2) or (not next(found) and now - lastLook >= 60)
-    if not due then return end
-    lastLook, Crates.bagsOpened = now, nil
-    for name, v in pairs(_G) do
-        if not found[name] and type(name) == "string" and name:find("[Bb]ag") and isBagWindow(name, v) then found[name] = true end
+    if force or (Crates.bagsOpened and now - lastLook >= 2) then
+        -- you just opened your bags: look through everything at once
+        lastLook, Crates.bagsOpened, ui.lookKey, ui.looking = now, nil, nil, nil
+        for name, v in pairs(_G) do
+            if not found[name] and type(name) == "string" and name:find("[Bb]ag") and isBagWindow(name, v) then found[name] = true end
+        end
+        return
     end
+    -- the once-a-minute look runs a slice per call (the bag ticker calls twice a
+    -- second), so a look through every global never lands in a single frame
+    if not ui.looking then
+        if next(found) or now - lastLook < 60 then return end
+        ui.looking, ui.lookKey = true, nil
+    end
+    local ok, k, done = pcall(lookSlice, ui.lookKey, Crates.SCAN_SLICE)
+    if ok and not done then ui.lookKey = k; return end
+    -- through (or the globals changed under the walk: it starts over next time)
+    lastLook, ui.lookKey, ui.looking = now, nil, nil
 end
 Crates.LookForBags = lookForAddonBags
 Crates.IsBagWindow = isBagWindow
@@ -655,11 +693,13 @@ end
 
 -- beside your bags while they're open and a crate can be filled (the
 -- button can't move or hide in combat, so that waits for combat to end)
-function Crates.PlaceBagButton(n)
+-- (all: the crates in your bags, when the caller has just looked; RefreshFill
+-- passes its own so the bags aren't read twice)
+function Crates.PlaceBagButton(n, all)
     local b = ui.bagButton
     if not b or (InCombatLockdown and InCombatLockdown()) then return end
     local bags, bagName = openBags()
-    local _, all = Crates.Fillable()
+    if not all then all = select(2, Crates.Fillable()) end
     if bags and bagName and not bagHooks[bagName] and bags.HookScript then
         bagHooks[bagName] = true
         bags:HookScript("OnHide", function() C_Timer.After(0, function() Crates.PlaceBagButton() end) end)
@@ -729,7 +769,7 @@ function Crates.RefreshFill()
         if b.icon.SetDesaturated then b.icon:SetDesaturated(n == 0) end
         b.arrow:SetAlpha(n > 0 and 1 or 0.35)
     end
-    Crates.PlaceBagButton(n)
+    Crates.PlaceBagButton(n, all)
     return n
 end
 

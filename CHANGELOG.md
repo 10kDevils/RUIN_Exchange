@@ -2,6 +2,10 @@
 
 Versioning: the third number counts the meaningful changes made since the second number last went up.
 
+## Unreleased
+
+- **Lighter crate button.** It reads your bags once per change instead of twice, and its search for a bag addon's window is spread out so it never causes a stutter.
+
 ## 0.9.1
 
 - **Waylaid Crates in the auction house.** The Buy list has a Waylaid Crates category after Miscellaneous, with Apprentice, Journeyman, Expert and Artisan under it and each crate under the tier in its name. Click a crate and the results list every reagent that fills it, while a card beside the auction house shows what each bundle costs with a mark by the cheapest (any one bundle fills the crate); click a bundle on the card to search for just that item. Crates you hover join the list.
