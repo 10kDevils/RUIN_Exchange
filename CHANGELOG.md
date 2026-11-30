@@ -4,6 +4,7 @@ Versioning: the third number counts the meaningful changes made since the second
 
 ## Unreleased
 
+- **Levelling tooltip reads cleanly.** Prices and reagents stay on one line each, and a reagent a vendor sells for less says "sold by <vendor> for less".
 - **Lighter crate button.** It reads your bags once per change instead of twice, and its search for a bag addon's window is spread out so it never causes a stutter.
 
 ## 0.9.1

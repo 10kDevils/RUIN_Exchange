@@ -3009,7 +3009,7 @@ local function buildLeveling(page)
             for _, rg in ipairs(r.reagents or {}) do
                 local _, src, by = buyPrice(rg[1])
                 tip:AddLine(("%d x %s  %s"):format(rg[2], R.Items.Text(rg[1]), buyText(rg[1], rg[2]) or "no price"), 0.8, 0.8, 0.8)
-                if src == "vendor" then tip:AddLine("    from " .. tostring(by) .. ", cheaper than the auction house", 0.5, 0.8, 0.5) end
+                if src == "vendor" then tip:AddLine("    sold by " .. tostring(by) .. " for less", 0.5, 0.8, 0.5) end
             end
         end
     end)
