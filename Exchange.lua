@@ -2120,6 +2120,13 @@ local function priceLines(link, count, bound)
     local vp, src, by, kind = buyPrice(id)
     local canVendor = vendor and vendor > 0
     local lines = { C.gold .. "RUIN: Exchange|r" }
+    -- what you paid for each, on average (purchases only; drops cost nothing and don't count)
+    local paid, held = nil, 0
+    if ns.Cost then paid, held = ns.Cost.Get(id) end
+    if paid then
+        lines[#lines + 1] = ("%sAvg. cost paid:|r %s %seach%s|r"):format(C.white, W.Money(paid), C.dim,
+            (held or 0) > 0 and (" · " .. held .. " bought on hand") or "")
+    end
     -- a merchant who sells it for less than the auction house
     if src == "vendor" then
         local each = count > 1 and (" " .. C.dim .. "(" .. W.Money(vp) .. " each)|r") or ""
@@ -2177,8 +2184,8 @@ local function priceLines(link, count, bound)
         end
     end
     if not bound and not ahRow then lines[#lines + 1] = ("%sAH:|r %snone yet|r"):format(C.white, C.dim) end
-    if #rows == 0 and not src and bound then return nil end
-    if #rows == 0 and not src and not p and not canVendor then return nil end
+    if #rows == 0 and not src and bound and not paid then return nil end
+    if #rows == 0 and not src and not p and not canVendor and not paid then return nil end
     return lines
 end
 M.PriceLines = priceLines
@@ -3147,6 +3154,7 @@ function M:OnEnable()
     ns.Treasury.Init(self, db)
     ns.Watch.Init(self, db)
     if ns.Crates then ns.Crates.Init(self, db) end
+    if ns.Cost then ns.Cost.Init(self, db) end
     ns.History.Init(self, db, ns.ExchangeInternals)
     -- Guild > People "By profession" (RUIN Core 0.4.3)
     if R.AddProfessionSource then
