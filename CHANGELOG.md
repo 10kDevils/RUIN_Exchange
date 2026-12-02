@@ -2,7 +2,7 @@
 
 Versioning: the third number counts the meaningful changes made since the second number last went up.
 
-## Unreleased
+## 0.9.2
 
 - **What you paid.** Exchange remembers the price of everything you buy from a merchant or buy out on the auction house and keeps an average cost per item, the way a stock's cost basis works: each purchase weighs by how many you bought, using or selling some lowers how many you hold but not what each cost, and selling or using them all starts a fresh average with the next purchase. Drops and rewards cost nothing and don't count. The tooltip shows it as "Avg. cost paid: 1s 30c each · 20 bought on hand". A buy that fails (bags full, not enough gold) isn't counted, and bids that can still be outbid aren't either.
 - **Levelling tooltip reads cleanly.** Prices and reagents stay on one line each, and a reagent a vendor sells for less says "sold by <vendor> for less".
