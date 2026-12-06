@@ -98,13 +98,40 @@ local function keepsLower(cur, p, t)
 end
 M.KeepsLower = keepsLower
 
+-- A price under what a vendor pays isn't a real auction price: such a listing
+-- is bought (and vendored) at once, and a figure that low is a misread
+-- listing or a bad share. Items a vendor won't buy have no floor.
+local function vendorFloor(id)
+    if not GetItemInfo then return 0 end
+    return tonumber((select(11, GetItemInfo(id)))) or 0
+end
+local function plausible(id, unit)
+    local f = vendorFloor(id)
+    return not (f > 0 and unit < f)
+end
+M.Plausible = plausible
+
+-- the item on the tooltip now: shown again so a price just seen is on it
+local function refreshTooltip(id)
+    local tip = rawget(_G, "GameTooltip")
+    if not (tip and tip.IsShown and tip:IsShown() and tip.GetItem) then return end
+    local _, link = tip:GetItem()
+    local tid = link and tonumber(tostring(link):match("item:(%d+)"))
+    if id and tid ~= id then return end
+    if tip.RefreshData then pcall(tip.RefreshData, tip); return end
+    local owner = tip.GetOwner and tip:GetOwner()
+    local enter = owner and owner.GetScript and owner:GetScript("OnEnter")
+    if enter then pcall(enter, owner) end
+end
+M.RefreshTooltip = refreshTooltip
+
 -- `whole`: the sighting is the auction house's whole answer for that item (a
 -- search of it, its browse row, its commodity list), so it replaces the price
 -- even when it's higher. A page of a list isn't, so it only replaces a lower
 -- price once that one is old (keepsLower).
 local function notePrice(id, unit, whole)
     id, unit = tonumber(id), tonumber(unit)
-    if not id or not unit or unit <= 0 then return end
+    if not id or not unit or unit <= 0 or not plausible(id, unit) then return end
     M.priceGen = (M.priceGen or 0) + 1      -- remembered tooltip sums are stale now
     unit = math.floor(unit)
     -- the visit's lowest is what gets shared when the auction house closes
@@ -138,14 +165,14 @@ end
 -- Returns that and the current lowest listing.
 function M.ExpectedPrice(id)
     local cur = db.prices[id]
-    local now = cur and cur.p and cur.p > 0 and cur.p or nil
+    local now = cur and cur.p and cur.p > 0 and plausible(id, cur.p) and cur.p or nil
     if now then return now, now end
     local low
     local h = db.history[id]
     if type(h) == "table" then
         local today = dayKey()
         for d, v in pairs(h) do
-            if type(d) == "number" and d > today - 7 and type(v) == "number" and v > 0 and (not low or v < low) then low = v end
+            if type(d) == "number" and d > today - 7 and type(v) == "number" and v > 0 and plausible(id, v) and (not low or v < low) then low = v end
         end
     end
     return low, nil
@@ -179,7 +206,8 @@ local function onClassicList()
     if not (GetNumAuctionItems and GetAuctionItemInfo) then return end
     for i = 1, GetNumAuctionItems("list") or 0 do
         local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemId = GetAuctionItemInfo("list", i)
-        if buyout and buyout > 0 and count and count > 0 then notePrice(itemId, buyout / count) end
+        local each = buyout and buyout > 0 and count and count > 0 and itemId and M.ReplicateUnit(itemId, buyout, count)
+        if each then notePrice(itemId, each) end
     end
 end
 
@@ -200,9 +228,9 @@ local function onCommodity(_, itemID)
     local best
     for i = 1, math.max(n or 0, 1) do
         local r = AH.GetCommoditySearchResultInfo(itemID, i)
-        if r and r.unitPrice and r.unitPrice > 0 and (not best or r.unitPrice < best) then best = r.unitPrice end
+        if r and r.unitPrice and r.unitPrice > 0 and plausible(itemID, r.unitPrice) and (not best or r.unitPrice < best) then best = r.unitPrice end
     end
-    if best then notePrice(itemID, best, true) end
+    if best then notePrice(itemID, best, true); refreshTooltip(itemID) end
 end
 
 local function onItemSearch(_, itemKey)
@@ -211,10 +239,30 @@ local function onItemSearch(_, itemKey)
     local best
     for i = 1, AH.GetNumItemSearchResults(itemKey) or 0 do      -- all of them: the list can be sorted dearest first
         local r = AH.GetItemSearchResultInfo(itemKey, i)
-        local each = r and r.buyoutAmount and r.quantity and r.quantity > 0 and r.buyoutAmount / r.quantity
-        if each and each > 0 and (not best or each < best) then best = each end
+        local each = r and r.buyoutAmount and r.buyoutAmount > 0 and r.quantity and r.quantity > 0
+            and M.ReplicateUnit(itemKey.itemID, r.buyoutAmount, r.quantity)
+        if each and (not best or each < best) then best = each end
     end
-    if best then notePrice(itemKey.itemID, best, true) end
+    if best then notePrice(itemKey.itemID, best, true); refreshTooltip(itemKey.itemID) end
+end
+
+-- A full scan's listing price for one of an item. Most listings give the
+-- buyout of the whole stack; a commodity's listing (and anything listed in
+-- greater numbers than it stacks, like bags sold as commodities) gives the
+-- price of one. Under the vendor price either way is a misread: dropped.
+function M.ReplicateUnit(id, buyout, count)
+    local AH = rawget(_G, "C_AuctionHouse")
+    local commodity
+    if AH and AH.GetItemCommodityStatus then
+        local ok, st = pcall(AH.GetItemCommodityStatus, id)
+        local E = rawget(_G, "Enum") and Enum.ItemCommodityStatus
+        commodity = ok and st and E and E.Commodity and st == E.Commodity or nil
+    end
+    local stack = GetItemInfo and tonumber((select(8, GetItemInfo(id))))
+    if stack and stack > 0 and count > stack then commodity = true end
+    local each = math.floor(commodity and buyout or buyout / count)
+    if each <= 0 or not plausible(id, each) then return nil end
+    return each
 end
 
 -- Full scan: the whole auction house at once (the game allows one every
@@ -289,8 +337,8 @@ local function readReplicate()
             local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, id = AH.GetReplicateItemInfo(i)
             i = i + 1
             if id and buyout and buyout > 0 and count and count > 0 then
-                local each = math.floor(buyout / count)
-                if not found[id] or each < found[id] then found[id] = each end
+                local each = M.ReplicateUnit(id, buyout, count)
+                if each and (not found[id] or each < found[id]) then found[id] = each end
                 if bags[id] and (not mine[id] or each < mine[id]) then mine[id] = each end
             end
         end
@@ -494,7 +542,7 @@ function M:OnPrices(d, sender)
     local me = UnitName("player")
     for i = 1, math.min(#d.l, 400) - 1, 2 do
         local id, p = tonumber(d.l[i]), tonumber(d.l[i + 1])
-        if id and p and p > 0 and p < 1e11 and id > 0 and id == math.floor(id) then
+        if id and p and p > 0 and p < 1e11 and id > 0 and id == math.floor(id) and plausible(id, p) then
             local cur = db.prices[id]
             local age = cur and (d.t - (cur.t or 0)) or math.huge
             -- another player's share never beats what you saw yourself lately,
@@ -512,7 +560,10 @@ function M:OnPrices(d, sender)
     if M.RepaintRecipeCosts then M.RepaintRecipeCosts() end
 end
 
-local function price(id) return db.prices[id] and db.prices[id].p end
+local function price(id)
+    local e = db.prices[id]
+    return e and e.p and plausible(id, e.p) and e.p or nil
+end
 
 ---------------------------------------------------------------------------
 -- Vendor prices: what a merchant sells an item for, seen when you open one
@@ -1669,7 +1720,11 @@ end
 -- For other parts of RUIN (the Planner page): who in RUIN can craft an item,
 -- and the auction price RUIN knows for one (copper per item), or nil.
 function M.CraftersOf(itemName) return craftersOf(itemName) end
-function M.PriceOf(id) id = tonumber(id); return id and db and db.prices[id] and db.prices[id].p or nil end
+function M.PriceOf(id)
+    id = tonumber(id)
+    local e = id and db and db.prices[id]
+    return e and e.p and plausible(id, e.p) and e.p or nil
+end
 
 ---------------------------------------------------------------------------
 -- Craft requests
