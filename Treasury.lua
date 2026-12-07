@@ -294,6 +294,7 @@ end
 
 function Treasury.Init(module, edb)
     M, db = module, edb
+    module.Treasury = Treasury      -- for RUIN Core's weekly recap
     M:Listen("TBOOK", onBook)
     M:RegisterEvent("TRADE_SHOW", tradeShow)
     M:RegisterEvent("TRADE_MONEY_CHANGED", tradeUpdate)

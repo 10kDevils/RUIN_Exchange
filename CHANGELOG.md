@@ -4,6 +4,8 @@ Versioning: the third number counts the meaningful changes made since the second
 
 ## Unreleased
 
+- **Sell at no loss.** From what you paid, the tooltip shows the lowest auction price that still covers it after the cut and deposit, and the same shows under the price when you post the item (green when your price clears it, amber when not).
+- **Crafts that make money.** In a profession window, a recipe whose product sells for more than its reagents cost (after the cut and deposit) shows the profit beside its price per point.
 - **Right auction house prices for bags and other commodities.** Items listed many at a time with one price each (like bags) were priced as if split across the whole listing, which could show a few copper. A price under what a vendor pays is now taken for a misread and ignored, from a scan, a search or another member's share.
 - **The tooltip updates as you search.** Searching an item puts its price on the tooltip right away.
 

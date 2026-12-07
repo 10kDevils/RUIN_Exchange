@@ -48,6 +48,7 @@ local function ahNet(unit, count, sell)
     count = count or 1
     return math.floor(unit * count * (1 - AH_CUT)) - math.max(1, math.floor((tonumber(sell) or 0) * count * AH_DEPOSIT))
 end
+M.AHNet = ahNet
 local SKILLUP_CHANCE = { [0] = 1, [1] = 0.75, [2] = 0.25 }        -- orange, yellow, green
 local OVERTIME_PER_RANK = 0.04      -- Working Overtime (Legacy): +4% skill-up chance a rank, 5 ranks
 local DIFFICULTY_NAME = { [0] = "|cffff8040orange|r", [1] = "|cffffff00yellow|r", [2] = "|cff40c040green|r" }
@@ -505,6 +506,7 @@ end
 
 local function onAuctionShow()
     ahOpen = true
+    if ns.Profit then pcall(ns.Profit.Init) end
     hookUserSearches()
     queue.pos, queue.list = 1, {}
     if db.autoScan ~= false then
@@ -752,6 +754,7 @@ local function craftCost(reagents)
     end
     return cost, missing
 end
+M.CraftCost = craftCost
 
 ---------------------------------------------------------------------------
 -- Skill-up chance. A recipe has four skill levels where its color changes:
@@ -1300,6 +1303,7 @@ local function paintModernRow(frame)
     if not info.learned and diff == nil then diff = predictDiff(prof, info.name, skill) end
     local reagents = reagentsModern(info.recipeID)
     local text = M.PointText(diff, reagents, prof, info.name, skill)
+    if ns.Profit then text = ns.Profit.Append(text, reagents, ns.Profit.ModernOutput(info.recipeID)) end
     paintCost(frame, text or nil, -28, { diff, reagents, prof, info.name, skill })     -- clear of the skill-up number on the right
 end
 
@@ -1318,7 +1322,11 @@ local function paintClassic()
                 local index = b:GetID()
                 local name, kind = GetTradeSkillInfo(index)
                 local text, info
-                if name and kind ~= "header" then text, info = pointFor(CLASSIC_DIFFICULTY[kind], reagentsClassic(index), name, false) end
+                if name and kind ~= "header" then
+                    local reagents = reagentsClassic(index)
+                    text, info = pointFor(CLASSIC_DIFFICULTY[kind], reagents, name, false)
+                    if ns.Profit then text = ns.Profit.Append(text, reagents, ns.Profit.ClassicOutput(index)) end
+                end
                 paintCost(b, b:IsShown() and text or nil, -4, info)
             end
         end
@@ -1330,7 +1338,11 @@ local function paintClassic()
                 local index = b:GetID()
                 local name, _, kind = GetCraftInfo(index)
                 local text, info
-                if name and kind ~= "header" then text, info = pointFor(CLASSIC_DIFFICULTY[kind], reagentsCraft(index), name, true) end
+                if name and kind ~= "header" then
+                    local reagents = reagentsCraft(index)
+                    text, info = pointFor(CLASSIC_DIFFICULTY[kind], reagents, name, true)
+                    if ns.Profit then text = ns.Profit.Append(text, reagents, ns.Profit.CraftOutput(index)) end
+                end
                 paintCost(b, b:IsShown() and text or nil, -4, info)
             end
         end
@@ -2181,6 +2193,10 @@ local function priceLines(link, count, bound)
     if paid then
         lines[#lines + 1] = ("%sAvg. cost paid:|r %s %seach%s|r"):format(C.white, W.Money(paid), C.dim,
             (held or 0) > 0 and (" · " .. held .. " bought on hand") or "")
+        local even = ns.Profit and ns.Profit.BreakEven(id, paid, vendor)
+        if even and not bound then
+            lines[#lines + 1] = ("%sTo sell at no loss:|r %s %seach or more on the AH|r"):format(C.white, W.Money(even), C.dim)
+        end
     end
     -- a merchant who sells it for less than the auction house
     if src == "vendor" then
