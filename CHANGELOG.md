@@ -2,7 +2,7 @@
 
 Versioning: the third number counts the meaningful changes made since the second number last went up.
 
-## Unreleased
+## 0.9.5
 
 - **Sell at no loss.** From what you paid, the tooltip shows the lowest auction price that still covers it after the cut and deposit, and the same shows under the price when you post the item (green when your price clears it, amber when not).
 - **Crafts that make money.** In a profession window, a recipe whose product sells for more than its reagents cost (after the cut and deposit) shows the profit beside its price per point.
