@@ -2,6 +2,10 @@
 
 Versioning: the third number counts the meaningful changes made since the second number last went up.
 
+## 0.9.6
+
+- Version matched to the rest of the suite.
+
 ## 0.9.5
 
 - **Sell at no loss.** From what you paid, the tooltip shows the lowest auction price that still covers it after the cut and deposit, and the same shows under the price when you post the item (green when your price clears it, amber when not).
