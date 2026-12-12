@@ -2,6 +2,10 @@
 
 Versioning: the third number counts the meaningful changes made since the second number last went up.
 
+## 0.9.7
+
+- Version matched to the rest of the suite.
+
 ## 0.9.6
 
 - Version matched to the rest of the suite.
