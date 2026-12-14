@@ -41,10 +41,14 @@ Crates.KNOWN = {
 local function learned() db.crates = db.crates or {}; return db.crates end
 
 -- every crate, learned ones over the known ones, by name
+-- (kept until a crate is learned: asked for several times per bag look)
+local allCache
 function Crates.All()
+    if allCache then return allCache end
     local out = {}
     for k, v in pairs(Crates.KNOWN) do out[k] = v end
     if db then for k, v in pairs(learned()) do out[k] = v end end
+    allCache = out
     return out
 end
 
@@ -71,6 +75,9 @@ function Crates.Learn(title, bundles)
     end
     if same then return end
     learned()[short] = list
+    allCache = nil
+    if Crates.Dirty then Crates.Dirty() end
+    if Crates.SoonRefresh then Crates.SoonRefresh() end      -- the button can say so at once
     if ui.dropdown then ui.dropdown.Refresh() end
     if ui.category then fillCategory(); Crates.RefreshList() end
 end
@@ -513,8 +520,12 @@ end
 
 -- the crates in your bags you can fill now: { { bag, slot, short } ... },
 -- and every unfilled crate in them
-function Crates.Fillable()
+local fillCache                  -- { out, all } until something changes
+function Crates.Dirty() fillCache = nil; allCache = nil end
+function Crates.Fillable(fresh)
+    if fillCache and not fresh then return fillCache[1], fillCache[2] end
     local out, all = {}, {}
+    Crates.unnamed = nil          -- an item whose name hasn't arrived: it may be a crate
     local CC = rawget(_G, "C_Container")
     local numSlots = (CC and CC.GetContainerNumSlots) or rawget(_G, "GetContainerNumSlots")
     if not numSlots then return out end
@@ -522,6 +533,7 @@ function Crates.Fillable()
         for slot = 1, numSlots(bag) or 0 do
             local id, link, count = slotItem(bag, slot)
             local name = itemName(id, link)
+            if id and (type(name) ~= "string" or name == "") then Crates.unnamed = true end
             local short = type(name) == "string" and name:match("^Waylaid Crate:%s*(.-)%s*$")
             if short then
                 if not Crates.All()[short] then learnFromBag(bag, slot) end
@@ -531,6 +543,7 @@ function Crates.Fillable()
             end
         end
     end
+    fillCache = { out, all }
     return out, all
 end
 
@@ -626,7 +639,23 @@ local function lookSlice(k, limit)
     return k, false
 end
 
+-- a look through the globals finds a bag addon's window: with none loaded
+-- (the game's own bags) there's nothing to find, so it never runs
+local BAG_ADDONS = { "Baganator", "Bagnon", "BetterBags", "AdiBags", "ArkInventory", "ElvUI", "Combuctor", "OneBag3", "Inventorian" }
+local bagAddon
+local function anyBagAddon()
+    if bagAddon == nil then
+        bagAddon = false
+        local loaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or rawget(_G, "IsAddOnLoaded")
+        if not loaded then bagAddon = true; return true end      -- can't tell: look as before
+        for _, n in ipairs(BAG_ADDONS) do if loaded(n) then bagAddon = true; break end end
+    end
+    return bagAddon
+end
+Crates.AnyBagAddon = anyBagAddon
+
 local function lookForAddonBags(force)
+    if not force and not anyBagAddon() then return end
     local now = GetTime()
     if force or (Crates.bagsOpened and now - lastLook >= 2) then
         -- you just opened your bags: look through everything at once
@@ -659,11 +688,11 @@ end
 local function openBags()
     for _, n in ipairs(BAG_FRAMES) do
         local f = visible(n)
-        if f then return f, n end
+        if f then Crates.bagsOpened = nil; return f, n end
     end
     for n in pairs(found) do
         local f = visible(n)
-        if f then return f, n end
+        if f then Crates.bagsOpened = nil; return f, n end
     end
     lookForAddonBags()
     for n in pairs(found) do
@@ -699,10 +728,10 @@ function Crates.PlaceBagButton(n, all)
     local b = ui.bagButton
     if not b or (InCombatLockdown and InCombatLockdown()) then return end
     local bags, bagName = openBags()
-    if not all then all = select(2, Crates.Fillable()) end
+    if not all then all = select(2, Crates.Fillable()) end      -- (the last look, unless the bags changed)
     if bags and bagName and not bagHooks[bagName] and bags.HookScript then
         bagHooks[bagName] = true
-        bags:HookScript("OnHide", function() C_Timer.After(0, function() Crates.PlaceBagButton() end) end)
+        bags:HookScript("OnHide", function() Crates.SoonPlace() end)
         bags:HookScript("OnShow", function() Crates.SoonRefresh() end)
     end
     Crates.hasCrates = #all > 0
@@ -759,13 +788,27 @@ function Crates.Report()
     M:Print("Button: " .. (b and (b:IsShown() and "shown" or "hidden") or "not made") .. (InCombatLockdown and InCombatLockdown() and " (in combat)" or ""))
 end
 
--- one look for all the bag windows that open together (six at once when you
--- open every bag), not one each
-local refreshQueued
-function Crates.SoonRefresh()
-    if refreshQueued then return end
-    refreshQueued = true
-    C_Timer.After(0, function() refreshQueued = nil; Crates.RefreshFill() end)
+-- one look for everything that happens together (six bag windows opening,
+-- the bag keys, the bags changing), not one each
+-- (a sooner request wins over one already waiting: the waiting one, when its
+-- time comes, finds nothing left to do)
+local refreshDue, placeQueued        -- refreshDue: when the waiting refresh runs
+function Crates.SoonRefresh(delay)
+    local due = GetTime() + (delay or 0)
+    if refreshDue and refreshDue <= due then return end
+    refreshDue = due
+    C_Timer.After(delay or 0, function()
+        if refreshDue ~= due then return end
+        refreshDue = nil
+        Crates.RefreshFill()
+    end)
+end
+-- the button follows a bag window that closed: where to put it, no new look at
+-- the bags (unless a refresh is about to run this very frame anyway)
+function Crates.SoonPlace()
+    if placeQueued or (refreshDue and refreshDue <= GetTime()) then return end
+    placeQueued = true
+    C_Timer.After(0, function() placeQueued = nil; Crates.PlaceBagButton() end)
 end
 
 function Crates.RefreshFill()
@@ -793,19 +836,27 @@ function Crates.HookBags()
         if type(f) == "table" and f.HookScript and not bagHooks[n] then
             bagHooks[n] = true
             f:HookScript("OnShow", function() Crates.SoonRefresh() end)
-            f:HookScript("OnHide", function() C_Timer.After(0, function() Crates.PlaceBagButton() end) end)
+            f:HookScript("OnHide", function() Crates.SoonPlace() end)
         end
     end
     -- the game's bag keys, for windows made later or not hooked above
     if hooksecurefunc and not bagHooks.keys then
         bagHooks.keys = true
-        for _, fn in ipairs({ "ToggleBackpack", "OpenBackpack", "ToggleAllBags", "OpenAllBags", "CloseAllBags", "ToggleBag", "CloseBackpack" }) do
+        -- (closing only moves or hides the button; opening may need a look for
+        -- a bag addon's window, and a hook for windows made since)
+        for _, fn in ipairs({ "ToggleBackpack", "OpenBackpack", "ToggleAllBags", "OpenAllBags", "ToggleBag" }) do
             if type(rawget(_G, fn)) == "function" then
                 pcall(hooksecurefunc, fn, function()
                     Crates.bagsOpened = true
-                    C_Timer.After(0.1, function() Crates.HookBags(); Crates.RefreshFill() end)
+                    if not Crates.hookQueued then
+                        Crates.hookQueued = true
+                        C_Timer.After(0.1, function() Crates.hookQueued = nil; Crates.HookBags(); Crates.SoonRefresh() end)
+                    end
                 end)
             end
+        end
+        for _, fn in ipairs({ "CloseAllBags", "CloseBackpack" }) do
+            if type(rawget(_G, fn)) == "function" then pcall(hooksecurefunc, fn, function() Crates.SoonPlace() end) end
         end
     end
 end
@@ -815,7 +866,7 @@ local function aim(s)
     if InCombatLockdown and InCombatLockdown() then return end
     local now = GetTime()
     if Crates.fillingAt and now - Crates.fillingAt < 0.5 then return end   -- already aimed for this press
-    local next1 = Crates.Fillable()[1]
+    local next1 = Crates.Fillable(true)[1]
     if not next1 then
         s:SetAttribute("type", nil)
         M:Print("No Waylaid Crate in your bags can be filled with what you carry.")
@@ -857,7 +908,7 @@ local function makeSecure(parent, name)
         s:RegisterForClicks(down and "AnyDown" or "AnyUp")
     end
     s:SetScript("PreClick", aim)
-    s:SetScript("PostClick", function() C_Timer.After(1, Crates.RefreshFill) end)
+    s:SetScript("PostClick", function() C_Timer.After(1, function() Crates.Dirty(); Crates.RefreshFill() end) end)
     return s
 end
 
@@ -941,7 +992,7 @@ function Crates.Answer(options)
     end
     f.answered = true
     pcall(best.pick)
-    C_Timer.After(1, Crates.RefreshFill)
+    C_Timer.After(1, function() Crates.Dirty(); Crates.RefreshFill() end)
     return true
 end
 
@@ -980,6 +1031,7 @@ local function onEvent(_, event)
     elseif (event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_UPDATED"
             or event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED") and ui.card and ui.card:IsShown() then
         C_Timer.After(0.2, drawCard)   -- after Exchange reads the new prices
+        Crates.Dirty()
     elseif event == "PLAYER_CHOICE_UPDATE" then
         answerChoice()
     elseif event == "GOSSIP_SHOW" then
@@ -988,9 +1040,16 @@ local function onEvent(_, event)
         Crates.PlaceBagButton()
     elseif event == "PLAYER_LOGIN" then
         Crates.HookBags()
-    elseif event == "BAG_UPDATE_DELAYED" and #fillButtons > 0 and not fillQueued then
+    elseif event == "BAG_UPDATE_DELAYED" then
+        Crates.Dirty()
+        if #fillButtons > 0 then Crates.SoonRefresh(0.5) end
+    elseif event == "GET_ITEM_INFO_RECEIVED" then
+        -- a name the bags needed arrived: look again (once, a moment later;
+        -- only with crates about, or the button showing: item names arrive in
+        -- bursts while you browse the auction house or read chat links)
+        if not fillCache or fillQueued or not (Crates.hasCrates or Crates.unnamed or (ui.bagButton and ui.bagButton:IsShown())) then return end
         fillQueued = true
-        C_Timer.After(0.5, function() fillQueued = nil; Crates.RefreshFill() end)
+        C_Timer.After(1, function() fillQueued = nil; Crates.Dirty(); if #fillButtons > 0 then Crates.SoonRefresh() end end)
     end
 end
 
@@ -1012,7 +1071,7 @@ function Crates.Init(module, savedDb)
     end
     local ev = CreateFrame("Frame")
     for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED",
-                          "PLAYER_CHOICE_UPDATE", "GOSSIP_SHOW", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED", "PLAYER_LOGIN" }) do
+                          "PLAYER_CHOICE_UPDATE", "GOSSIP_SHOW", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED", "PLAYER_LOGIN", "GET_ITEM_INFO_RECEIVED" }) do
         pcall(ev.RegisterEvent, ev, e)
     end
     -- the key binding (Key Bindings > RUIN Exchange) clicks this hidden one

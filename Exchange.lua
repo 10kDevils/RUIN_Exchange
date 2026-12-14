@@ -2429,7 +2429,11 @@ end
 
 -- an item's id from its name: RUIN's item names, the game's cache, then the
 -- names of items RUIN has prices for
+-- names looked up: the last resort below walks every priced item, so an
+-- answer is kept, and a miss is not asked again for a minute
+local idHit, idMiss = {}, {}
 local function idByName(nm)
+    if idHit[nm] then return idHit[nm] end
     local id = R.Items.IdByName and R.Items.IdByName(nm)
     if not id then id = tonumber((GetItemInfoInstant(nm))) end
     if id and id <= 0 then id = nil end
@@ -2437,11 +2441,13 @@ local function idByName(nm)
         local _, link = GetItemInfo(nm)
         id = link and tonumber(link:match("item:(%d+)"))
     end
-    if not id then
+    if not id and not (idMiss[nm] and GetTime() - idMiss[nm] < 60) then
         for pid in pairs(db.prices) do
             if R.Items.Info(pid, true) == nm then id = pid; break end
         end
+        if not id then idMiss[nm] = GetTime() end
     end
+    if id then idHit[nm] = id end
     return id
 end
 
