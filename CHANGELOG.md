@@ -2,7 +2,7 @@
 
 Versioning: the third number counts the meaningful changes made since the second number last went up.
 
-## Unreleased
+## 0.9.8
 
 - **Fixed: opening and closing bags could stutter.** The Fill crates button looked through every bag slot several times each time bag windows opened or closed (and, for crate reagents you don't carry, through every price Exchange keeps). It now keeps its last look until your bags, item names or prices change, looks once for everything that happens together, and only searches for a bag addon's window when one is loaded.
 - Hovering a crate Exchange hadn't met updates the button's count at once.
