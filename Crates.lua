@@ -703,7 +703,7 @@ function Crates.PlaceBagButton(n, all)
     if bags and bagName and not bagHooks[bagName] and bags.HookScript then
         bagHooks[bagName] = true
         bags:HookScript("OnHide", function() C_Timer.After(0, function() Crates.PlaceBagButton() end) end)
-        bags:HookScript("OnShow", function() C_Timer.After(0, Crates.RefreshFill) end)
+        bags:HookScript("OnShow", function() Crates.SoonRefresh() end)
     end
     Crates.hasCrates = #all > 0
     Crates.WatchBags(Crates.hasCrates)
@@ -759,6 +759,15 @@ function Crates.Report()
     M:Print("Button: " .. (b and (b:IsShown() and "shown" or "hidden") or "not made") .. (InCombatLockdown and InCombatLockdown() and " (in combat)" or ""))
 end
 
+-- one look for all the bag windows that open together (six at once when you
+-- open every bag), not one each
+local refreshQueued
+function Crates.SoonRefresh()
+    if refreshQueued then return end
+    refreshQueued = true
+    C_Timer.After(0, function() refreshQueued = nil; Crates.RefreshFill() end)
+end
+
 function Crates.RefreshFill()
     local n, all = Crates.FillCount()
     local icon = Crates.Icon(all[1] and all[1].id)
@@ -783,7 +792,7 @@ function Crates.HookBags()
         local f = rawget(_G, n)
         if type(f) == "table" and f.HookScript and not bagHooks[n] then
             bagHooks[n] = true
-            f:HookScript("OnShow", function() C_Timer.After(0, Crates.RefreshFill) end)
+            f:HookScript("OnShow", function() Crates.SoonRefresh() end)
             f:HookScript("OnHide", function() C_Timer.After(0, function() Crates.PlaceBagButton() end) end)
         end
     end

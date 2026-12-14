@@ -2,6 +2,10 @@
 
 Versioning: the third number counts the meaningful changes made since the second number last went up.
 
+## Unreleased
+
+- Opening several bags at once checks your crates once, not once per bag window.
+
 ## 0.9.7
 
 - Version matched to the rest of the suite.
