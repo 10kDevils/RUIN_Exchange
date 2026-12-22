@@ -2,6 +2,12 @@
 
 Versioning: the third number counts the meaningful changes made since the second number last went up.
 
+## 0.9.9
+
+- **Your open craft requests reach members who log in later.** On WoW Forever RUIN didn't recognize them as yours ("Asterion" and "Asterion Sumarr"), so they were never sent again, and your own request showed Whisper instead of Done.
+- Profession skill levels are read on clients with the classic trade skill windows, and the watch list's chat line links the item.
+- When the treasury's book is longer than one catch-up, the newest entries go first.
+
 ## 0.9.8
 
 - **Fixed: opening and closing bags could stutter.** The Fill crates button looked through every bag slot several times each time bag windows opened or closed (and, for crate reagents you don't carry, through every price Exchange keeps). It now keeps its last look until your bags, item names or prices change, looks once for everything that happens together, and only searches for a bag addon's window when one is loaded.

@@ -30,9 +30,11 @@ local W = R.Widgets
 local C = W.COLORS
 
 -- What the player lets RUIN share about them (RUIN Core: Settings > Display)
+-- Is this name you? (saved as "Asterion" or "Asterion Sumarr" on WoW Forever: both are)
+local function isMe(name) return type(name) == "string" and R:SameName(name, R:PlayerName() or "") end
 local function shares(kind) return not (R.Shares and not R:Shares(kind)) end
 
-local M = R:RegisterModule("Exchange", { version = "0.9.7" })
+local M = R:RegisterModule("Exchange", { version = "0.9.9" })
 
 local DEFAULTS = { prices = {}, vendor = {}, rskill = {}, recipeBook = {}, crafters = {}, tooltip = true, history = {}, requests = {}, plans = {} }
 local PRICE_BATCH = 40
@@ -139,9 +141,9 @@ local function notePrice(id, unit, whole)
     if not session[id] or unit < session[id] then session[id] = unit end
     local now = GetServerTime()
     noteHistory(id, unit, now)
-    if ns.Watch then ns.Watch.Seen(id, unit, UnitName("player")) end
+    if ns.Watch then ns.Watch.Seen(id, unit, R:GetPlayer().name) end
     if not whole and keepsLower(db.prices[id], unit, now) then return end
-    db.prices[id] = { p = unit, t = now, by = UnitName("player") }
+    db.prices[id] = { p = unit, t = now, by = R:GetPlayer().name }
 end
 
 -- Price history only trims an item's old days when it's seen again: at login,
@@ -293,7 +295,7 @@ local function finishFullScan(found)
     local now, n = GetServerTime(), 0
     for id, p in pairs(found) do
         n = n + 1
-        db.prices[id] = { p = p, t = now, by = UnitName("player") }
+        db.prices[id] = { p = p, t = now, by = R:GetPlayer().name }
         noteHistory(id, p, now)
         -- every price read goes to the org (in the background, behind chat)
         if not session[id] or p < session[id] then session[id] = p end
@@ -323,7 +325,7 @@ local function readReplicate()
         scanning.before = scanning.before or {}
         for id, each in pairs(mine) do
             if scanning.before[id] == nil then scanning.before[id] = db.prices[id] or false end
-            db.prices[id] = { p = each, t = now, by = UnitName("player") }
+            db.prices[id] = { p = each, t = now, by = R:GetPlayer().name }
         end
     end
     local clock = rawget(_G, "debugprofilestop")
@@ -418,11 +420,11 @@ end
 
 -- the next round's list: the three tiers, in order, each without what came before
 function M.BuildScanQueue()
-    local now, me = GetServerTime(), UnitName("player")
+    local now = GetServerTime()
     local seen, list, tiers = {}, {}, { 0, 0, 0 }
     local function fresh(id)
         local e = db.prices[id]
-        return e and e.by == me and (now - (e.t or 0)) < FRESH_SKIP
+        return e and isMe(e.by) and (now - (e.t or 0)) < FRESH_SKIP
     end
     local function add(id, tier)
         if seen[id] or fresh(id) then return end
@@ -541,7 +543,6 @@ M.ShareSession = shareSession
 function M:OnPrices(d, sender)
     if type(d.l) ~= "table" or type(d.t) ~= "number" then return end
     if R.SaneTime and not R:SaneTime(d.t) then return end         -- a future time would win forever
-    local me = UnitName("player")
     for i = 1, math.min(#d.l, 400) - 1, 2 do
         local id, p = tonumber(d.l[i]), tonumber(d.l[i + 1])
         if id and p and p > 0 and p < 1e11 and id > 0 and id == math.floor(id) and plausible(id, p) then
@@ -550,7 +551,7 @@ function M:OnPrices(d, sender)
             -- another player's share never beats what you saw yourself lately,
             -- and a price far off a recent one (a quarter of it, or four
             -- times it) is taken for a mistake or a prank and ignored
-            local mine = cur and cur.by == me and age < FRESH_LOW
+            local mine = cur and isMe(cur.by) and age < FRESH_LOW
             local wild = cur and cur.p and cur.p > 0 and age < 86400 and (p < cur.p / 4 or p > cur.p * 4)
             if not wild then
                 if (not cur or (cur.t or 0) < d.t) and not mine and not keepsLower(cur, p, d.t) then db.prices[id] = { p = p, t = d.t, by = sender } end
@@ -1000,7 +1001,7 @@ local function scanCrafts()
     if craftWindow and GetNumCrafts and GetCraftInfo then
         -- classic clients show Enchanting in a separate Craft window
         local rank, maxRank
-        prof, rank, maxRank = GetCraftDisplaySkillLine and GetCraftDisplaySkillLine()
+        if GetCraftDisplaySkillLine then prof, rank, maxRank = GetCraftDisplaySkillLine() end
         skill, maxSkill = rank, maxRank
         for i = 1, GetNumCrafts() or 0 do
             local name, _, kind = GetCraftInfo(i)
@@ -1036,7 +1037,7 @@ local function scanCrafts()
         end
     elseif GetNumTradeSkills and GetTradeSkillInfo then
         local rank, maxRank
-        prof, rank, maxRank = GetTradeSkillLine and GetTradeSkillLine()
+        if GetTradeSkillLine then prof, rank, maxRank = GetTradeSkillLine() end
         skill, maxSkill = rank, maxRank
         for i = 1, GetNumTradeSkills() or 0 do
             local name, kind = GetTradeSkillInfo(i)
@@ -1797,7 +1798,7 @@ function M:OnAsk()
         M.ShareMine(true)
         local now = GetServerTime()
         for _, r in pairs(db.requests) do
-            if r.exp > now and r.by == UnitName("player") then self:Send("REQ", r, "ORG", nil, R.PRIORITY.BULK) end
+            if r.exp > now and isMe(r.by) then self:Send("REQ", r, "ORG", nil, R.PRIORITY.BULK) end
         end
     end)
 end
@@ -3023,7 +3024,7 @@ local function buildRequests(page)
         row.btn = W.Button(row, "Whisper", 72)
         row.btn:SetPoint("RIGHT", 0, 0)
     end, function(row, r)
-        local mine = r.by == UnitName("player")
+        local mine = isMe(r.by)
         local can = canICraft(r.name)
         local who = craftersOf(r.name)
         row.text:SetText(("%s  %s%s|r  %s%s%s|r"):format(r.item, C.dim, (r.note or "") ~= "" and ("\"" .. r.note .. "\"  ") or "",
@@ -3150,7 +3151,7 @@ local function buildPage(panel)
         if not ui.panel:IsVisible() then return end
         local reqs = openRequests()
         local mineToMake = 0
-        for _, r in ipairs(reqs) do if canICraft(r.name) and r.by ~= UnitName("player") then mineToMake = mineToMake + 1 end end
+        for _, r in ipairs(reqs) do if canICraft(r.name) and not isMe(r.by) then mineToMake = mineToMake + 1 end end
         ui.tabs:SetLabel(TAB.Requests, mineToMake > 0 and ("Requests " .. C.good .. "(" .. mineToMake .. ")|r")
             or (#reqs > 0 and ("Requests (" .. #reqs .. ")") or "Requests"))
         local waiting = ns.History.WaitingForMe()
@@ -3198,8 +3199,8 @@ local function buildPage(panel)
         elseif tab == TAB.Bags then
             if ui.swept then
                 local items, ah, vendor = M:SweepBags()
-                ui.bagTotals:SetText(("%sAuction house: about %s   ·   Vendor: %s   ·   %d items|r"):format(C.dim,
-                    C.gold .. W.Money(ah) .. C.dim, C.white .. W.Money(vendor) .. C.dim, #items))
+                ui.bagTotals:SetText(("%sAuction house: about|r %s%s|r%s   ·   Vendor:|r %s%s|r%s   ·   %d items|r"):format(C.dim,
+                    C.gold, W.Money(ah), C.dim, C.white, W.Money(vendor), C.dim, #items))
                 ui.bagList:SetItems(items)
             else
                 ui.bagTotals:SetText("")

@@ -23,7 +23,8 @@ local function nameOf(id, fallback)
     return n or fallback or ("item " .. id)
 end
 local function linkOf(id)
-    local _, l = GetItemInfo and GetItemInfo(id)
+    local l
+    if GetItemInfo then l = select(2, GetItemInfo(id)) end      -- ("and" would keep the name only, never the link)
     return l or ("[" .. nameOf(id) .. "]")
 end
 
@@ -69,7 +70,7 @@ function Watch.Seen(id, unit, who)
     if w.max and unit > w.max then return end
     if w.told and GetServerTime() - w.told < ALERT_EVERY then return end
     w.told = GetServerTime()
-    local mine = who == UnitName("player")
+    local mine = type(who) == "string" and R:SameName(who, R:GetPlayer().name or "")
     M:Toast(("Watch list: %s at %s%s"):format(nameOf(id, w.name), W.Money(unit), mine and "" or (" (seen by " .. R.Util.ShortName(who or "?") .. ")")),
         { sound = true })
     M:Print(("%s is on the auction house for %s%s%s."):format(linkOf(id), W.Money(unit),

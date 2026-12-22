@@ -285,10 +285,10 @@ end
 function Treasury.Share()
     if not Treasury.IsKeeper() then return end
     C_Timer.After(4 + math.random() * 6, function()
-        local n = 0
-        for _, e in pairs(book()) do
-            if now() - e.t <= 28 * 86400 and n < 120 then n = n + 1; M:Send("TBOOK", e, "GUILD", nil, R.PRIORITY.BULK) end
-        end
+        local list = {}
+        for _, e in pairs(book()) do if now() - e.t <= 28 * 86400 then list[#list + 1] = e end end
+        table.sort(list, function(a, b) return a.t > b.t end)        -- the newest, when there are many
+        for i = 1, math.min(120, #list) do M:Send("TBOOK", list[i], "GUILD", nil, R.PRIORITY.BULK) end
     end)
 end
 
